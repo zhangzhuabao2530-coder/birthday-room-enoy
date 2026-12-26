@@ -18,7 +18,6 @@ import {createMusicCorner,createMediumFloorPlant,createNoguchiFloorLamp} from '.
 import {createDeskWallDecor} from './desk-wall-decor.js';
 import {createCollageMaterial,ROOM_LIGHT_UNIFORMS} from './materials.js';
 import {applyDesktopIdleScreen,createCakePlateController} from './cake-plate.js';
-import {createDesktopOS} from './desktop/desktop-os.js';
 import {createPhotoLightbox} from './photo-lightbox.js';
 import {createRoomSoundscape} from './soundscape.js';
 import {createRoomEffects} from './room-effects.js';
@@ -32,12 +31,11 @@ async function boot(){
  const scene=new T.Scene();scene.background=new T.Color(0x332d31);
  const loader=new T.TextureLoader();
  async function texture(file){const map=await loader.loadAsync('./assets/'+file);map.colorSpace=T.SRGBColorSpace;map.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy());return map;}
- const [paper,floor,wallpaper,giftWrapping,balloonPrint,patchworkMap,,birthdayPrint,birthdaySwatches]=await Promise.all([
+ const [paper,floor,wallpaper,giftWrapping,balloonPrint,,birthdayPrint,birthdaySwatches]=await Promise.all([
   texture('pastel-wall-v3.webp'),texture('painted-oak-v3.webp'),
   texture('warm-butter-wallpaper-textured.webp').catch(()=>null),
   texture('furniture/birthday-gift-wrapping.webp').catch(()=>null),
   texture('furniture/birthday-balloon-print.webp').catch(()=>null),
-  texture('birthday-tulle-backdrop.png').catch(()=>null),
   Promise.resolve(null),
   new T.ImageLoader().loadAsync('./assets/birthday-kraft-print.webp').catch(()=>null),
   new T.ImageLoader().loadAsync('./assets/birthday-paper-swatches.webp').catch(()=>null),
@@ -48,7 +46,8 @@ async function boot(){
  }
  const architecture=createArchitecture(scene,{paper,floor,wallpaper});const lights=createLighting(scene);
  let bannerDecor=null;
- if(patchworkMap){
+ texture('birthday-tulle-backdrop.png').then(patchworkMap=>{
+  if(!patchworkMap)return;
   const width=2.12;
   const height=width*patchworkMap.image.height/patchworkMap.image.width;
   const material=createCollageMaterial(patchworkMap,{lightResponse:.56});
@@ -76,8 +75,9 @@ async function boot(){
   wall.add(hanging);
   bannerDecor=createWallBannerDecor(width,height);
   bannerDecor.position.copy(hanging.position);
+  bannerDecor.userData.setLights(birthdayLights.getAttribute('aria-pressed')==='true');
   wall.add(bannerDecor);
- }
+ }).catch(()=>{});
  // Right-wall 3D Polaroid, postcard & wooden frame gallery shifted closer to desk (clear of projection z <= 0.07)
  const eastWall=architecture.group.getObjectByName('east-paper-wall');
  const photoWall=createPhotoWall();
@@ -442,55 +442,66 @@ async function boot(){
   });
  }
 
- // Retro Desktop OS overlay with 3 apps (Photo Booth, Film/Polaroid Album, Cake Maker)
+ // Lazy-load Retro Desktop OS overlay (9 modules / ~330 KB) so initial boot stays super light
  let openTimer=0;
- const desktopOS=createDesktopOS({
-  onExit:({deliveredCake,boothPhotos=[]})=>{
-   document.body.dataset.desktopOpen='false';
-   vinylPicker.setDucking(false);
-   soundscape.setAmbientDucked(false);
+ let desktopOS=null;
+ let desktopOSPromise=null;
+ function ensureDesktopOS(){
+  if(desktopOS)return Promise.resolve(desktopOS);
+  if(!desktopOSPromise){
+   desktopOSPromise=import('./desktop/desktop-os.js').then(({createDesktopOS})=>{
+    desktopOS=createDesktopOS({
+     onExit:({deliveredCake,boothPhotos=[]})=>{
+      document.body.dataset.desktopOpen='false';
+      vinylPicker.setDucking(false);
+      soundscape.setAmbientDucked(false);
 
-   // Mount newly captured Photo Booth / Cake Polaroids onto the 3D east photo wall & lightbox
-   let addedWallPhotos=0;
-   for(const photo of boothPhotos){
-    if(!photo?.dataUrl)continue;
-    const addedIdx=photoLightbox.addPhoto({
-     id:photo.id,
-     caption:photo.caption||(photo.isCakePolaroid?'手作生日蛋糕':'今晚的拍立得'),
-     date:photo.date||'12月20日',
-     tag:photo.isCakePolaroid?'生日蛋糕 · 今晚':'复古大头贴',
-     note:photo.isCakePolaroid
-      ?'在复古电脑里亲手裱好奶油的生日蛋糕，被贴在照片墙上留作纪念。'
-      :'在复古大头贴机里定格的瞬间，悄悄挂在了唱片机上方的照片墙。',
-     src:photo.dataUrl,
-    });
-    if(addedIdx>=0&&photoWall.userData.addUserPolaroid?.(photo,addedIdx)){
-     addedWallPhotos++;
-    }
-   }
+      // Mount newly captured Photo Booth / Cake Polaroids onto the 3D east photo wall & lightbox
+      let addedWallPhotos=0;
+      for(const photo of boothPhotos){
+       if(!photo?.dataUrl)continue;
+       const addedIdx=photoLightbox.addPhoto({
+        id:photo.id,
+        caption:photo.caption||(photo.isCakePolaroid?'手作生日蛋糕':'今晚的拍立得'),
+        date:photo.date||'12月20日',
+        tag:photo.isCakePolaroid?'生日蛋糕 · 今晚':'复古大头贴',
+        note:photo.isCakePolaroid
+         ?'在复古电脑里亲手裱好奶油的生日蛋糕，被贴在照片墙上留作纪念。'
+         :'在复古大头贴机里定格的瞬间，悄悄挂在了唱片机上方的照片墙。',
+        src:photo.dataUrl,
+       });
+       if(addedIdx>=0&&photoWall.userData.addUserPolaroid?.(photo,addedIdx)){
+        addedWallPhotos++;
+       }
+      }
 
-   if(deliveredCake){
-    cakePlate.placeCake(deliveredCake);
-    candleWishDim=true;
-    setRoomLights(false);
-    rig.go(PRESETS.cakePlate,false);
-   }else{
-    rig.go(PRESETS.introDesk,false);
-    if(!checkFinale()){
-     if(addedWallPhotos>0){
-      story.say('新拍好的拍立得已经贴上照片墙啦。转身看看左边床头柜上的放映机，今晚还有最后一部小电影。',{
-       actions:[{label:'观看投影影片',primary:true,onClick:()=>projection.open(true)}]
-      });
-     }else if(!visited.has('projector')){
-      story.say('转身看看左边床头柜上的复古放映机——今晚还有一部小电影等着你。',{
-       actions:[{label:'观看投影影片',primary:true,onClick:()=>projection.open(true)}]
-      });
+      if(deliveredCake){
+       cakePlate.placeCake(deliveredCake);
+       candleWishDim=true;
+       setRoomLights(false);
+       rig.go(PRESETS.cakePlate,false);
+      }else{
+       rig.go(PRESETS.introDesk,false);
+       if(!checkFinale()){
+        if(addedWallPhotos>0){
+         story.say('新拍好的拍立得已经贴上照片墙啦。转身看看左边床头柜上的放映机，今晚还有最后一部小电影。',{
+          actions:[{label:'观看投影影片',primary:true,onClick:()=>projection.open(true)}]
+         });
+        }else if(!visited.has('projector')){
+         story.say('转身看看左边床头柜上的复古放映机——今晚还有一部小电影等着你。',{
+          actions:[{label:'观看投影影片',primary:true,onClick:()=>projection.open(true)}]
+         });
+        }
+       }
+      }
+      syncOverlayState();
      }
-    }
-   }
-   syncOverlayState();
+    });
+    return desktopOS;
+   });
   }
- });
+  return desktopOSPromise;
+ }
 
  function openDesktopOS(delay=0){
   story.hide();
@@ -505,11 +516,12 @@ async function boot(){
    soundscape.setAmbientDucked(false);
    syncOverlayState();
    rig.keys.clear();
-   desktopOS?.open();
+   ensureDesktopOS().then(os=>os?.open()).catch(err=>console.warn('Desktop OS load failed:',err));
   };
   if(delay>0)openTimer=setTimeout(run,delay);
   else run();
  }
+ setTimeout(()=>{ensureDesktopOS().catch(()=>{});},3500);
 
  const laptopItem=furniture.items.get('laptop');
  if(laptopItem){
