@@ -238,10 +238,10 @@ export async function createCatsCorner() {
       speed: 0.22,
       sleepY: 0.036,
       inBowl: true,
-      exitLocal: { x: 0.44, z: 0.24 },
+      exitLocal: { x: 0.10, z: 0.48 },
       startPos: null,
     }),
-    createCatActor('torbie', torbieStudioGltf, { x: 0.44, z: 0.14, rotY: -0.45 }, {
+    createCatActor('torbie', torbieStudioGltf, { x: 0.48, z: -0.04, rotY: -0.45 }, {
       label: '三花狸花',
       initialWait: 10,
       phase: 1.8,
@@ -249,7 +249,7 @@ export async function createCatsCorner() {
       sleepY: 0.0,
       inBowl: false,
       exitLocal: { x: 0.44, z: 0.30 },
-      startPos: { x: -0.62, z: -0.44, rotY: 0.48 },
+      startPos: { x: -0.54, z: -0.68, rotY: 0.52 },
     }),
   ];
 
@@ -329,8 +329,8 @@ export async function createCatsCorner() {
       const dx = x - other.holder.position.x;
       const dz = z - other.holder.position.z;
       const d = Math.hypot(dx, dz);
-      if (d > 0.001 && d < 0.38) {
-        const push = (0.38 - d) * 0.5;
+      if (d > 0.001 && d < 0.48) {
+        const push = (0.48 - d) * 0.5;
         x += (dx / d) * push;
         z += (dz / d) * push;
       }
@@ -423,6 +423,16 @@ export async function createCatsCorner() {
         cat.holder.rotation.y += shortestAngle(yaw - cat.holder.rotation.y) * Math.min(1, stepDt * 7);
         if (p >= 1) {
           cat.holder.position.y = 0;
+          for (const other of cats) {
+            if (other === cat) continue;
+            const dx = cat.holder.position.x - other.holder.position.x;
+            const dz = cat.holder.position.z - other.holder.position.z;
+            const d = Math.hypot(dx, dz);
+            if (d > 0.001 && d < 0.46) {
+              cat.holder.position.x += (dx / d) * (0.46 - d);
+              cat.holder.position.z += (dz / d) * (0.46 - d);
+            }
+          }
           beginStretch(cat, 'WALKING');
         }
       } else if (cat.state === 'PLAYING') {

@@ -233,7 +233,8 @@ async function boot(){
    ||Boolean(vinylPicker?.isOpen)
    ||Boolean(photoLightbox?.isOpen)
    ||Boolean(projection?.active)
-   ||Boolean(cakeControlsEl&&!cakeControlsEl.hidden);
+   ||Boolean(cakeControlsEl&&!cakeControlsEl.hidden)
+   ||Boolean(document.querySelector('#cat-interact-bar:not([hidden])'));
  }
  function syncOverlayState(){
   const open=isAnyOverlayOpen();
@@ -595,6 +596,7 @@ async function boot(){
   catBar.hidden=false;
   rig.crouchTo(view.position,view.lookAt,!catViewActive);
   catViewActive=true;
+  syncOverlayState();
   if(doPet){
    const res=catsCorner.interactCat(catId,'pet',camera.position);
    soundscape.playCatMeow(res.catId);
@@ -604,6 +606,7 @@ async function boot(){
   }
  }
  function hideCatInteractBar(standUp=false){
+  const wasActive=catViewActive||!catBar.hidden;
   if(!catBar.hidden)catBar.hidden=true;
   if(standUp&&catViewActive){
    catViewActive=false;
@@ -613,6 +616,7 @@ async function boot(){
    catViewActive=false;
    focusedCatId=null;
   }
+  if(wasActive)syncOverlayState();
  }
  catBar.addEventListener('click',e=>{
   const btn=e.target.closest('[data-cat-act]');

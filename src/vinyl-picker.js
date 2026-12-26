@@ -232,18 +232,23 @@ export function createVinylPicker({ shelf, canvas, rig, onOpen, onClose, onEquip
     return customAudioUrls[index] || RECORDS[index].audio;
   }
 
-  // Load 3D textures for all 5 full-bleed picture discs
-  const textures = RECORDS.map((record, index) => {
-    if (!record.label) return null;
-    return textureLoader.load(record.label, loaded => {
+  // Lazy-load 3D textures for full-bleed picture discs so they don't slow down initial room boot
+  const textures = new Array(RECORDS.length).fill(null);
+  function ensureTexture(index) {
+    if (textures[index] || !RECORDS[index]?.label) return textures[index];
+    textures[index] = textureLoader.load(RECORDS[index].label, loaded => {
       loaded.colorSpace = T.SRGBColorSpace;
       loaded.anisotropy = 4;
       if (installed === index) mountRecord();
     });
-  });
+    return textures[index];
+  }
+  function ensureTexturesLoaded() {
+    for (let i = 0; i < RECORDS.length; i++) ensureTexture(i);
+  }
 
   function mountRecord() {
-    const tex = textures[installed];
+    const tex = ensureTexture(installed);
     fullDiscOverlay.visible = Boolean(tex?.image);
     fullDiscOverlay.material.map = tex?.image ? tex : null;
     fullDiscOverlay.material.needsUpdate = true;
@@ -353,12 +358,28 @@ export function createVinylPicker({ shelf, canvas, rig, onOpen, onClose, onEquip
     sketchNeedsRedraw = false;
   }
 
+  function selectAndPlay(recIdx) {
+    if (installed === recIdx) return;
+    installed = recIdx;
+    equippedThisSession = true;
+    pausedByProjection = false;
+    mountRecord();
+    startPlaybackFor(installed, true);
+    updateEditorial(true);
+    onEquip?.(RECORDS[installed]);
+  }
+
   function goTo(absIdx) {
     targetPos = Math.round(absIdx);
     if (reducedMotion) pos = targetPos;
     sketchNeedsRedraw = true;
     sketchWrap.classList.remove('is-drawn');
-    updateEditorial(true);
+    const recIdx = mod(targetPos, RECORDS.length);
+    if (recIdx !== installed) {
+      selectAndPlay(recIdx);
+    } else {
+      updateEditorial(true);
+    }
   }
 
   function stepBy(delta) {
@@ -591,7 +612,12 @@ export function createVinylPicker({ shelf, canvas, rig, onOpen, onClose, onEquip
       const projected = pos + clampedVel * 0.16;
       targetPos = Math.round(projected);
       sketchNeedsRedraw = true;
-      updateEditorial(true);
+      const recIdx = mod(targetPos, RECORDS.length);
+      if (recIdx !== installed) {
+        selectAndPlay(recIdx);
+      } else {
+        updateEditorial(true);
+      }
       // Clear dragging flag after click event bubble phase
       setTimeout(() => { dragging = false; }, 0);
     }
@@ -697,6 +723,7 @@ export function createVinylPicker({ shelf, canvas, rig, onOpen, onClose, onEquip
   return {
     open() {
       if (dialog.open) return;
+      ensureTexturesLoaded();
       reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
       rig.keys.clear();
       equippedThisSession = false;

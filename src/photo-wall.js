@@ -17,10 +17,12 @@ function makePhotoCanvas(width, height, photoIndex, draw) {
   draw(ctx, width, height, null);
   const texture = new T.CanvasTexture(canvas);
   texture.colorSpace = T.SRGBColorSpace;
-  loadPhoto(MEMORY_PHOTOS[photoIndex].src).then(image => {
-    draw(ctx, width, height, image);
-    texture.needsUpdate = true;
-  }).catch(error => console.warn('Could not load a photo wall print', error));
+  setTimeout(() => {
+    loadPhoto(MEMORY_PHOTOS[photoIndex].src).then(image => {
+      draw(ctx, width, height, image);
+      texture.needsUpdate = true;
+    }).catch(error => console.warn('Could not load a photo wall print', error));
+  }, 600 + photoIndex * 60);
   return texture;
 }
 
