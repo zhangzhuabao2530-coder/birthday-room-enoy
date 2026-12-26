@@ -233,18 +233,20 @@ async function boot(){
   });
  }
 
- function isAnyOverlayOpen(){
+ function isNonCatOverlayOpen(){
   return document.body.dataset.desktopOpen==='true'
    ||Boolean(vinylPicker?.isOpen)
    ||Boolean(photoLightbox?.isOpen)
    ||Boolean(projection?.active)
-   ||Boolean(cakeControlsEl&&!cakeControlsEl.hidden)
+   ||Boolean(cakeControlsEl&&!cakeControlsEl.hidden);
+ }
+ function isAnyOverlayOpen(){
+  return isNonCatOverlayOpen()
    ||Boolean(document.querySelector('#cat-interact-bar:not([hidden])'));
  }
  function syncOverlayState(){
-  const open=isAnyOverlayOpen();
-  story.setSuppressed(open);
-  if(open)hideCatInteractBar?.(false);
+  story.setSuppressed(isAnyOverlayOpen());
+  if(isNonCatOverlayOpen())hideCatInteractBar?.(false);
  }
 
  let lightsBeforeProjection=null;

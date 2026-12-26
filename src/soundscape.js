@@ -834,9 +834,25 @@ export function createRoomSoundscape() {
   }
 
   // -------------------------------------------------------------------------
-  // 12. Cozy Cat Meow & Soft Purr Synthesis (blue = warmer, torbie = sweeter)
+  // 12. Real Recorded Cat Meow & Soft Purr (lazy-loaded, with synth fallback)
   // -------------------------------------------------------------------------
-  function playCatMeow(catId = 'torbie') {
+  const catAudio = {
+    blue: null,
+    torbie: null,
+    purr: null,
+    purrTimer: 0,
+  };
+  function getCatAudio(key, src) {
+    if (typeof Audio === 'undefined') return null;
+    if (!catAudio[key]) {
+      const a = new Audio(src);
+      a.preload = 'none';
+      catAudio[key] = a;
+    }
+    return catAudio[key];
+  }
+
+  function playSynthCatMeow(catId = 'torbie') {
     const c = ensureCtx();
     if (!c) return;
     const now = c.currentTime;
@@ -908,7 +924,25 @@ export function createRoomSoundscape() {
     breath.stop(now + 0.16);
   }
 
-  function playCatPurr() {
+  function playCatMeow(catId = 'torbie') {
+    const isBlue = catId === 'blue';
+    const src = isBlue ? './assets/music/cat-meow-blue.mp3' : './assets/music/cat-meow-torbie.mp3';
+    const audio = getCatAudio(isBlue ? 'blue' : 'torbie', src);
+    if (audio) {
+      try {
+        audio.volume = isBlue ? 0.72 : 0.76;
+        audio.playbackRate = (isBlue ? 0.94 : 1.0) + Math.random() * 0.12;
+        audio.currentTime = 0;
+        audio.play().catch(() => playSynthCatMeow(catId));
+        return;
+      } catch {
+        // fallback below
+      }
+    }
+    playSynthCatMeow(catId);
+  }
+
+  function playSynthCatPurr() {
     const c = ensureCtx();
     if (!c) return;
     const now = c.currentTime;
@@ -945,6 +979,28 @@ export function createRoomSoundscape() {
     lfo.start(now);
     src.stop(now + dur + 0.05);
     lfo.stop(now + dur + 0.05);
+  }
+
+  function playCatPurr() {
+    const audio = getCatAudio('purr', './assets/music/cat-purr.mp3');
+    if (audio) {
+      try {
+        audio.volume = 0.62;
+        audio.loop = true;
+        if (audio.paused) {
+          audio.currentTime = 0;
+          audio.play().catch(() => playSynthCatPurr());
+        }
+        clearTimeout(catAudio.purrTimer);
+        catAudio.purrTimer = setTimeout(() => {
+          try { audio.pause(); } catch { /* ignore */ }
+        }, 2600);
+        return;
+      } catch {
+        // fallback below
+      }
+    }
+    playSynthCatPurr();
   }
 
   function playTreatCrunch() {
