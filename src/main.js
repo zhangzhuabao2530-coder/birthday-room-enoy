@@ -137,7 +137,12 @@ async function boot(){
   catMeshes:[],
   bowlMeshes:[],
   petCat:h=>catsReady?.petCat(h)??null,
+  strokeCat:(id,pt,vp)=>catsReady?.strokeCat(id,pt,vp)??null,
   interactCat:(id,act,vp)=>catsReady?.interactCat(id,act,vp)??null,
+  setGazeTarget:pt=>catsReady?.setGazeTarget(pt),
+  setLaserPoint:(x,z)=>catsReady?.setLaserPoint(x,z),
+  clearLaser:()=>catsReady?.clearLaser(),
+  spawnMoodBubble:(id,k,p)=>catsReady?.spawnMoodBubble(id,k,p),
   getCatEyeLevelView:(id,vp)=>catsReady?.getCatEyeLevelView(id,vp)??null,
   moveBowl:(x,z)=>catsReady?.moveBowl(x,z)??null,
   getBowlPos:()=>catsReady?.getBowlPos()??{x:-1.10,z:-0.58,rotY:0.42},
@@ -565,12 +570,17 @@ async function boot(){
   canvas.style.cursor=info?(info.cursor??'pointer'):'';
  }
 
- // Eye-level cat interaction HUD & draggable cat bowl helpers
+ // Eye-level cat interaction HUD, direct stroke-to-pet, laser pointer & draggable cat bowl helpers
  let focusedCatId=null;
  let catViewActive=false;
+ let laserMode=false;
+ let laserDragging=false;
+ let lastStrokePurrAt=0;
  const bowlRay=new T.Raycaster();
  const bowlPlane=new T.Plane(new T.Vector3(0,1,0),0);
  const bowlHitPt=new T.Vector3();
+ const gazeRay=new T.Raycaster();
+ const gazeHitPt=new T.Vector3();
  const catBar=document.createElement('div');
  catBar.id='cat-interact-bar';
  catBar.hidden=true;
@@ -581,6 +591,7 @@ async function boot(){
   <button type="button" class="cat-bar-btn" data-cat-act="pet">✋ 摸摸头</button>
   <button type="button" class="cat-bar-btn" data-cat-act="play">🧶 逗逗它</button>
   <button type="button" class="cat-bar-btn" data-cat-act="feed">🐟 喂小鱼干</button>
+  <button type="button" class="cat-bar-btn" data-cat-act="laser" id="cat-laser-btn">🔴 激光笔</button>
   <button type="button" class="cat-bar-btn" data-cat-act="come">🐾 过来玩</button>
   <button type="button" class="cat-bar-btn" data-cat-act="sleep">🛏️ 回猫窝</button>
   <button type="button" class="cat-bar-btn" data-cat-act="switch">切换另一只</button>
@@ -588,8 +599,27 @@ async function boot(){
  `;
  document.body.appendChild(catBar);
  const catBarName=catBar.querySelector('#cat-bar-name');
+ const catLaserBtn=catBar.querySelector('#cat-laser-btn');
+
+ function setLaserMode(on){
+  laserMode=Boolean(on);
+  catLaserBtn?.classList.toggle('is-active',laserMode);
+  if(!laserMode){
+   laserDragging=false;
+   catsCorner.clearLaser();
+   return;
+  }
+  catsCorner.setGazeTarget(null);
+  rig.crouchTo([0.08,0.78,1.06],[-0.25,0.08,-0.35],!catViewActive);
+  catViewActive=true;
+  catBar.hidden=false;
+  syncOverlayState();
+  catsCorner.setLaserPoint(-0.25,-0.25);
+  showPropFeedback('在地板上滑动，两只小猫会一起追小红点！');
+ }
 
  function focusCatEyeLevel(catId,doPet=false){
+  if(laserMode)setLaserMode(false);
   focusedCatId=catId;
   const view=catsCorner.getCatEyeLevelView(catId,camera.position);
   catBarName.textContent=view.label;
@@ -606,6 +636,8 @@ async function boot(){
   }
  }
  function hideCatInteractBar(standUp=false){
+  if(laserMode)setLaserMode(false);
+  catsCorner.setGazeTarget(null);
   const wasActive=catViewActive||!catBar.hidden;
   if(!catBar.hidden)catBar.hidden=true;
   if(standUp&&catViewActive){
@@ -626,6 +658,11 @@ async function boot(){
    hideCatInteractBar(true);
    return;
   }
+  if(act==='laser'){
+   setLaserMode(!laserMode);
+   if(!laserMode)showPropFeedback('已收起激光笔');
+   return;
+  }
   if(act==='switch'){
    const nextId=focusedCatId==='blue'?'torbie':'blue';
    focusCatEyeLevel(nextId,false);
@@ -633,9 +670,11 @@ async function boot(){
    return;
   }
   if(!focusedCatId)return;
+  if(laserMode)setLaserMode(false);
   const res=catsCorner.interactCat(focusedCatId,act,camera.position);
   if(act==='pet'||act==='play'||act==='come')soundscape.playCatMeow(res.catId);
   if(act==='pet'||act==='feed'||act==='sleep')soundscape.playCatPurr();
+  if(act==='feed')soundscape.playTreatCrunch?.();
   effects.triggerMiniSparkle(res.worldPos.x,res.worldPos.y+0.24,res.worldPos.z);
   showPropFeedback(res.message);
  });
@@ -644,6 +683,43 @@ async function boot(){
    hideCatInteractBar(true);
   }
  });
+
+ // Laser pointer floor dragging (canvas-only capture so HUD buttons stay clickable)
+ function updateLaserFromEvent(e){
+  const r=canvas.getBoundingClientRect();
+  bowlRay.setFromCamera(new T.Vector2((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1),camera);
+  if(bowlRay.ray.intersectPlane(bowlPlane,bowlHitPt)){
+   catsCorner.setLaserPoint(bowlHitPt.x,bowlHitPt.z);
+  }
+ }
+ canvas.addEventListener('pointerdown',e=>{
+  if(!laserMode||!doorOpened)return;
+  laserDragging=true;
+  updateLaserFromEvent(e);
+  e.stopImmediatePropagation();
+  e.preventDefault();
+ },{capture:true});
+ canvas.addEventListener('pointermove',e=>{
+  if(laserMode&&doorOpened){
+   if(laserDragging||e.pointerType==='mouse'){
+    updateLaserFromEvent(e);
+   }
+   if(laserDragging){
+    e.stopImmediatePropagation();
+    e.preventDefault();
+   }
+   return;
+  }
+  if(catViewActive&&doorOpened){
+   const r=canvas.getBoundingClientRect();
+   const ndc=new T.Vector2((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);
+   gazeRay.setFromCamera(ndc,camera);
+   gazeRay.ray.at(0.85,gazeHitPt);
+   catsCorner.setGazeTarget(gazeHitPt);
+  }
+ },{capture:true});
+ canvas.addEventListener('pointerup',()=>{laserDragging=false;},{capture:true});
+ canvas.addEventListener('pointercancel',()=>{laserDragging=false;},{capture:true});
 
  // Electric guitar slide-strumming state
  let lastStrumString=-1;
@@ -840,6 +916,29 @@ async function boot(){
   isOverlayOpen:isAnyOverlayOpen,
   onHover:updateHoverCursor,
   dragTargets:[
+   {
+    label:'滑动抚摸小猫',
+    cursor:'grab',
+    objects:catsCorner.catMeshes,
+    enabled:()=>doorOpened&&catViewActive&&!laserMode,
+    onMove:(hit)=>{
+     if(!hit)return;
+     const id=hit.object?.userData?.catId??focusedCatId??'blue';
+     const res=catsCorner.strokeCat(id,hit.point,camera.position);
+     const now=performance.now();
+     if(res?.spawnedHeart&&now-lastStrokePurrAt>650){
+      lastStrokePurrAt=now;
+      soundscape.playCatPurr();
+      effects.triggerMiniSparkle(hit.point.x,hit.point.y+0.06,hit.point.z);
+     }
+    },
+    onEnd:(hit,wasClick)=>{
+     if(wasClick){
+      const id=hit?.object?.userData?.catId??focusedCatId??'blue';
+      focusCatEyeLevel(id,true);
+     }
+    }
+   },
    {
     label:'拖拽移动猫窝 · 点击唤猫',
     cursor:'grab',

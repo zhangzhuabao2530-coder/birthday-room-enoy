@@ -947,6 +947,30 @@ export function createRoomSoundscape() {
     lfo.stop(now + dur + 0.05);
   }
 
+  function playTreatCrunch() {
+    const c = ensureCtx();
+    if (!c) return;
+    const now = c.currentTime;
+    [0.42, 0.92, 1.48].forEach((off, idx) => {
+      const dur = 0.11;
+      const src = c.createBufferSource();
+      src.buffer = makeNoiseBuffer(c, dur, false);
+      const bp = c.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(1650 + idx * 140, now + off);
+      bp.Q.value = 1.6;
+      const g = c.createGain();
+      g.gain.setValueAtTime(0.0005, now + off);
+      g.gain.linearRampToValueAtTime(0.085, now + off + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0005, now + off + dur);
+      src.connect(bp);
+      bp.connect(g);
+      g.connect(masterGain);
+      src.start(now + off);
+      src.stop(now + off + dur + 0.02);
+    });
+  }
+
   return {
     startAmbient,
     playDoorOpen,
@@ -970,6 +994,7 @@ export function createRoomSoundscape() {
     playFootstep,
     playCatMeow,
     playCatPurr,
+    playTreatCrunch,
     setAmbientDucked(ducked) {
       ambientDucked = Boolean(ducked);
       updateAmbientGain(0.45);

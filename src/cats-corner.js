@@ -53,6 +53,72 @@ function createSoftShadow(rx, rz, opacity = 0.22) {
 const CAT_SCALE = 0.58;
 const SQUINT_LIDS_POS = new T.Vector3(0, 0.0455, 0.0207);
 
+const moodTextureCache = new Map();
+function getMoodTexture(kind) {
+  if (typeof document === 'undefined') return null;
+  if (moodTextureCache.has(kind)) return moodTextureCache.get(kind);
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  // Soft translucent cream rounded pill bubble
+  ctx.fillStyle = 'rgba(255, 250, 242, 0.92)';
+  ctx.strokeStyle = 'rgba(138, 108, 82, 0.28)';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.arc(64, 58, 42, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  // Little tail triangle at bottom
+  ctx.fillStyle = 'rgba(255, 250, 242, 0.92)';
+  ctx.beginPath();
+  ctx.moveTo(54, 96);
+  ctx.lineTo(64, 114);
+  ctx.lineTo(74, 96);
+  ctx.closePath();
+  ctx.fill();
+
+  const meta = {
+    heart: { text: '♥', color: '#e87a90', font: 'bold 54px system-ui, sans-serif' },
+    zzz: { text: 'zZ', color: '#8f96c4', font: 'bold 42px Georgia, serif' },
+    fish: { text: '🐟', color: '#c48342', font: '46px system-ui, sans-serif' },
+    music: { text: '♪', color: '#d49b4b', font: 'bold 54px Georgia, serif' },
+    curious: { text: '?', color: '#7a5c49', font: 'bold 54px Georgia, serif' },
+    excited: { text: '!', color: '#e06353', font: 'bold 56px Georgia, serif' },
+  }[kind] ?? { text: '♥', color: '#e87a90', font: 'bold 54px system-ui, sans-serif' };
+
+  ctx.fillStyle = meta.color;
+  ctx.font = meta.font;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(meta.text, 64, 60);
+
+  const tex = new T.CanvasTexture(canvas);
+  tex.colorSpace = T.SRGBColorSpace;
+  moodTextureCache.set(kind, tex);
+  return tex;
+}
+
+function createFishTreatMesh() {
+  const fish = new T.Group();
+  const bodyMat = new T.MeshStandardMaterial({ color: 0xd99b52, roughness: 0.72, metalness: 0.04 });
+  const tailMat = new T.MeshStandardMaterial({ color: 0xc2803c, roughness: 0.78, metalness: 0.02 });
+  const eyeMat = new T.MeshBasicMaterial({ color: 0x2b1e16 });
+
+  const body = new T.Mesh(new T.SphereGeometry(0.026, 12, 8), bodyMat);
+  body.scale.set(1.55, 0.42, 0.78);
+  const tail = new T.Mesh(new T.ConeGeometry(0.020, 0.032, 4), tailMat);
+  tail.rotation.z = Math.PI / 2;
+  tail.scale.set(1.0, 1.0, 0.25);
+  tail.position.set(-0.046, 0, 0);
+  const eyeL = new T.Mesh(new T.SphereGeometry(0.004, 6, 6), eyeMat);
+  eyeL.position.set(0.024, 0.008, 0.010);
+  const eyeR = eyeL.clone();
+  eyeR.position.z = -0.010;
+  fish.add(body, tail, eyeL, eyeR);
+  return fish;
+}
+
 function calibrateStudioMaterials(root) {
   root.traverse(o => {
     if (!o.isMesh || !o.material) return;
@@ -195,10 +261,20 @@ export async function createCatsCorner() {
       petPulse: 0,
       feedPulse: 0,
       squintWeight: 0,
+      strokeAccum: 0,
+      lastHeartAt: 0,
+      lastZzzAt: 0,
+      friendSummoned: false,
+      eatingFish: null,
+      gazeYaw: 0,
+      gazePitch: 0,
       lidsBone: rigModel.getObjectByName('Lids') ?? null,
       headBone: rigModel.getObjectByName('Head') ?? null,
+      jawBone: rigModel.getObjectByName('Jaw') ?? null,
       earLBone: rigModel.getObjectByName('Ear_L') ?? null,
       earRBone: rigModel.getObjectByName('Ear_R') ?? null,
+      tail1Bone: rigModel.getObjectByName('Tail_1') ?? null,
+      tail2Bone: rigModel.getObjectByName('Tail_2') ?? null,
     };
 
     if (startSitting) {
@@ -367,9 +443,127 @@ export async function createCatsCorner() {
     return true;
   }
 
+  // 3D Floating Mood Bubbles & Laser Pointer Dot
+  const activeBubbles = [];
+  function spawnMoodBubble(catOrId, kind = 'heart', customPos = null) {
+    const tex = getMoodTexture(kind);
+    if (!tex) return;
+    if (activeBubbles.length >= 16) {
+      const oldest = activeBubbles.shift();
+      group.remove(oldest.sprite);
+      oldest.mat.dispose();
+    }
+    const cat = typeof catOrId === 'string' ? (cats.find(c => c.id === catOrId) ?? cats[0]) : catOrId;
+    const base = customPos ?? cat?.holder.position ?? new T.Vector3();
+    const mat = new T.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0.0 });
+    const sprite = new T.Sprite(mat);
+    sprite.renderOrder = 18;
+    sprite.position.set(base.x + (Math.random() - 0.5) * 0.08, (cat?.state === 'SLEEPING' ? 0.30 : 0.42), base.z + (Math.random() - 0.5) * 0.06);
+    sprite.scale.set(0.11, 0.11, 1);
+    group.add(sprite);
+    activeBubbles.push({
+      sprite,
+      mat,
+      age: 0,
+      life: kind === 'zzz' ? 1.85 : 1.35,
+      startX: sprite.position.x,
+      startY: sprite.position.y,
+      phase: Math.random() * Math.PI * 2,
+    });
+  }
+
+  const laserGroup = new T.Group();
+  laserGroup.name = 'cat-laser-dot';
+  laserGroup.visible = false;
+  const laserCore = new T.Mesh(
+    new T.CircleGeometry(0.022, 16),
+    new T.MeshBasicMaterial({ color: 0xff2b38, depthWrite: false })
+  );
+  laserCore.rotation.x = -Math.PI / 2;
+  laserCore.position.y = 0.008;
+  const laserHalo = new T.Mesh(
+    new T.CircleGeometry(0.065, 20),
+    new T.MeshBasicMaterial({ color: 0xff4b5c, transparent: true, opacity: 0.36, blending: T.AdditiveBlending, depthWrite: false })
+  );
+  laserHalo.rotation.x = -Math.PI / 2;
+  laserHalo.position.y = 0.007;
+  laserGroup.add(laserHalo, laserCore);
+  laserGroup.traverse(o => { o.raycast = () => {}; });
+  group.add(laserGroup);
+
+  let laserActive = false;
+  const laserTarget = { x: 0, z: 0 };
+  let gazeTarget = null;
+
+  function setGazeTarget(pt) {
+    gazeTarget = pt ? { x: pt.x, y: pt.y, z: pt.z } : null;
+  }
+
+  function setLaserPoint(x, z) {
+    const firstOn = !laserActive;
+    laserActive = true;
+    laserTarget.x = T.MathUtils.clamp(x, -1.72, 1.72);
+    laserTarget.z = T.MathUtils.clamp(z, -1.78, 1.78);
+    laserGroup.position.set(laserTarget.x, 0, laserTarget.z);
+    laserGroup.visible = true;
+    for (const cat of cats) {
+      if (cat.state === 'SLEEPING') {
+        startWakeAndStretch(cat);
+      }
+      if (cat.state !== 'CHASE_LASER' && cat.state !== 'HOP_OUT') {
+        cat.state = 'CHASE_LASER';
+        playAction(cat, cat.actions.run ? 'run' : 'walk', 0.20);
+        if (firstOn) spawnMoodBubble(cat, 'excited');
+      } else if (firstOn) {
+        spawnMoodBubble(cat, 'excited');
+      }
+    }
+  }
+
+  function clearLaser() {
+    if (!laserActive) return;
+    laserActive = false;
+    laserGroup.visible = false;
+    for (const cat of cats) {
+      if (cat.state === 'CHASE_LASER') {
+        cat.rigModel.position.y = 0;
+        cat.currentSpeed = 0;
+        cat.state = 'SITTING';
+        cat.stateTimer = 7.0 + Math.random() * 3.0;
+        playAction(cat, 'sit', 0.30);
+        spawnMoodBubble(cat, 'music');
+      }
+    }
+  }
+
   function update(now, dt, cameraPos = null, doorOpened = false, reducedMotion = false) {
     const t = now * 0.001;
     const stepDt = Math.min(dt, 0.05);
+
+    // Update floating mood bubbles
+    for (let i = activeBubbles.length - 1; i >= 0; i--) {
+      const b = activeBubbles[i];
+      b.age += stepDt;
+      const p = b.age / b.life;
+      if (p >= 1) {
+        group.remove(b.sprite);
+        b.mat.dispose();
+        activeBubbles.splice(i, 1);
+        continue;
+      }
+      const fadeIn = Math.min(1, p / 0.18);
+      const fadeOut = p > 0.65 ? Math.max(0, 1 - (p - 0.65) / 0.35) : 1;
+      b.mat.opacity = fadeIn * fadeOut * 0.96;
+      const sc = 0.09 + 0.055 * Math.sin(Math.min(1, p * 2.2) * Math.PI * 0.5);
+      b.sprite.scale.set(sc, sc, 1);
+      b.sprite.position.y = b.startY + p * 0.24;
+      b.sprite.position.x = b.startX + Math.sin(t * 3.0 + b.phase) * 0.024;
+    }
+
+    if (laserActive) {
+      const pulse = 0.92 + Math.sin(t * 18.0) * 0.16;
+      laserHalo.scale.setScalar(pulse);
+    }
 
     for (const cat of cats) {
       const isSleep = cat.state === 'SLEEPING';
@@ -395,11 +589,44 @@ export async function createCatsCorner() {
         cat.holder.position.set(cat.homeSlot.x, 0, cat.homeSlot.z);
         cat.holder.rotation.y = cat.homeSlot.rotY;
         if (doorOpened && !reducedMotion) {
+          cat.lastZzzAt += stepDt;
+          if (cat.lastZzzAt >= 4.6) {
+            cat.lastZzzAt = 0;
+            spawnMoodBubble(cat, 'zzz');
+          }
           cat.stateTimer -= stepDt;
           if (cat.stateTimer <= 0) startWakeAndStretch(cat);
         }
         cat.mixer.update(reducedMotion ? 0 : stepDt);
         continue;
+      }
+
+      // Update 3D fish treat drop & chew animation
+      let isEating = false;
+      if (cat.eatingFish) {
+        const f = cat.eatingFish;
+        if (f.dropT < 0.42) {
+          f.dropT = Math.min(0.42, f.dropT + stepDt);
+          const u = f.dropT / 0.42;
+          const bounce = u > 0.72 ? Math.sin(((u - 0.72) / 0.28) * Math.PI) * 0.045 : 0;
+          f.mesh.position.y = T.MathUtils.lerp(0.46, 0.016, u * u) + bounce;
+          f.mesh.rotation.z = Math.sin(u * Math.PI * 2) * 0.18;
+        } else {
+          isEating = true;
+          f.eatT += stepDt;
+          const progress = Math.min(1, f.eatT / 2.2);
+          const bites = progress < 0.33 ? 1.0 : (progress < 0.66 ? 0.66 : 0.34);
+          f.mesh.position.y = 0.016;
+          f.mesh.rotation.z = 0;
+          f.mesh.scale.setScalar(bites);
+          if (f.eatT >= 2.2) {
+            group.remove(f.mesh);
+            cat.eatingFish = null;
+            isEating = false;
+            cat.petPulse = 2.2;
+            spawnMoodBubble(cat, 'heart');
+          }
+        }
       }
 
       const feedBob = (!reducedMotion && cat.feedPulse > 0) ? Math.sin(t * 14.0) * 0.024 : 0;
@@ -412,7 +639,29 @@ export async function createCatsCorner() {
         continue;
       }
 
-      if (cat.state === 'HOP_OUT') {
+      if (cat.state === 'CHASE_LASER' && laserActive) {
+        const dx = laserTarget.x - cat.holder.position.x;
+        const dz = laserTarget.z - cat.holder.position.z;
+        const dist = Math.hypot(dx, dz);
+        const desiredYaw = Math.atan2(dx, dz);
+        cat.holder.rotation.y += shortestAngle(desiredYaw - cat.holder.rotation.y) * Math.min(1, stepDt * 7.0);
+        if (dist > 0.24) {
+          playAction(cat, cat.actions.run ? 'run' : 'walk', 0.18);
+          const speed = 0.58;
+          const step = Math.min(dist - 0.18, speed * stepDt);
+          const safe = avoidObstacles(
+            cat,
+            cat.holder.position.x + Math.sin(cat.holder.rotation.y) * step,
+            cat.holder.position.z + Math.cos(cat.holder.rotation.y) * step
+          );
+          cat.holder.position.x = safe.x;
+          cat.holder.position.z = safe.z;
+          cat.rigModel.position.y = 0;
+        } else {
+          playAction(cat, cat.actions.idle_alt ? 'idle_alt' : 'idle', 0.18);
+          cat.rigModel.position.y = Math.abs(Math.sin(t * 9.5 + cat.phase)) * 0.055;
+        }
+      } else if (cat.state === 'HOP_OUT') {
         cat.stateTimer += stepDt;
         const p = Math.min(1, cat.stateTimer / 0.68);
         const s = p * p * (3 - 2 * p);
@@ -433,7 +682,11 @@ export async function createCatsCorner() {
               cat.holder.position.z += (dz / d) * (0.46 - d);
             }
           }
-          beginStretch(cat, 'WALKING');
+          beginStretch(cat, laserActive ? 'CHASE_LASER' : 'WALKING');
+          if (laserActive) {
+            cat.state = 'CHASE_LASER';
+            playAction(cat, cat.actions.run ? 'run' : 'walk', 0.18);
+          }
         }
       } else if (cat.state === 'PLAYING') {
         cat.stateTimer += stepDt;
@@ -540,7 +793,29 @@ export async function createCatsCorner() {
 
       cat.mixer.update(stepDt);
 
-      // Apply affectionate squinting-eyes ("眯眯眼") + head nuzzle + relaxed ears while being petted
+      // Eating fish: dip head & chew with Jaw bone
+      if (isEating && !reducedMotion) {
+        if (cat.headBone) cat.headBone.rotation.x += 0.34;
+        if (cat.jawBone) cat.jawBone.rotation.x += Math.abs(Math.sin(t * 14.0)) * 0.22;
+      }
+
+      // Gaze / head tracking toward cursor/finger when sitting attentively
+      if (!isEating && !laserActive && cat.state === 'SITTING' && gazeTarget && cat.headBone && !reducedMotion) {
+        const dx = gazeTarget.x - cat.holder.position.x;
+        const dz = gazeTarget.z - cat.holder.position.z;
+        const dy = (gazeTarget.y ?? 0.24) - 0.24;
+        const relYaw = T.MathUtils.clamp(shortestAngle(Math.atan2(dx, dz) - cat.holder.rotation.y), -0.38, 0.38);
+        const relPitch = T.MathUtils.clamp(-Math.atan2(dy, Math.max(0.25, Math.hypot(dx, dz))), -0.22, 0.22);
+        cat.gazeYaw += (relYaw - cat.gazeYaw) * Math.min(1, stepDt * 7);
+        cat.gazePitch += (relPitch - cat.gazePitch) * Math.min(1, stepDt * 7);
+        cat.headBone.rotation.y += cat.gazeYaw;
+        cat.headBone.rotation.x += cat.gazePitch;
+      } else {
+        cat.gazeYaw *= Math.max(0, 1 - stepDt * 6);
+        cat.gazePitch *= Math.max(0, 1 - stepDt * 6);
+      }
+
+      // Apply affectionate squinting-eyes ("眯眯眼") + head nuzzle + relaxed ears + happy tail wag while being petted
       const targetSquint = cat.petPulse > 0 ? Math.min(1, cat.petPulse / 0.45) : 0;
       cat.squintWeight = reducedMotion
         ? targetSquint
@@ -550,15 +825,58 @@ export async function createCatsCorner() {
           cat.lidsBone.position.lerp(SQUINT_LIDS_POS, cat.squintWeight);
         }
         if (!reducedMotion) {
-          if (cat.headBone) {
+          if (cat.headBone && !isEating) {
             cat.headBone.rotation.z += Math.sin(t * 4.2 + cat.phase) * 0.09 * cat.squintWeight;
             cat.headBone.rotation.x -= 0.07 * cat.squintWeight;
           }
           if (cat.earLBone) cat.earLBone.rotation.z -= 0.14 * cat.squintWeight;
           if (cat.earRBone) cat.earRBone.rotation.z += 0.14 * cat.squintWeight;
+          if (cat.tail1Bone) cat.tail1Bone.rotation.z += Math.sin(t * 3.8 + cat.phase) * 0.22 * cat.squintWeight;
+          if (cat.tail2Bone) cat.tail2Bone.rotation.z += Math.sin(t * 3.8 - 0.6 + cat.phase) * 0.26 * cat.squintWeight;
         }
       }
     }
+  }
+
+  function strokeCat(catId, worldPoint = null, viewerPos = null) {
+    const cat = cats.find(c => c.id === catId) ?? cats[0];
+    cat.petPulse = 2.8;
+    if (cat.state === 'SITTING' || cat.state === 'WALKING' || cat.state === 'PLAYING') {
+      if (viewerPos) {
+        cat.holder.rotation.y += shortestAngle(
+          Math.atan2(viewerPos.x - cat.holder.position.x, viewerPos.z - cat.holder.position.z) - cat.holder.rotation.y
+        ) * 0.22;
+      }
+      cat.state = 'SITTING';
+      cat.stateTimer = Math.max(cat.stateTimer, 8.0);
+      playAction(cat, 'sit', 0.28);
+    }
+    const nowMs = performance.now();
+    let spawnedHeart = false;
+    if (nowMs - cat.lastHeartAt > 260) {
+      cat.lastHeartAt = nowMs;
+      cat.strokeAccum += 0.35;
+      spawnMoodBubble(cat, 'heart', worldPoint);
+      spawnedHeart = true;
+      try { navigator.vibrate?.(10); } catch { /* ignore */ }
+    }
+    // Curious other cat wanders over after prolonged petting!
+    if (!cat.friendSummoned && cat.strokeAccum >= 2.1) {
+      cat.friendSummoned = true;
+      const other = cats.find(c => c !== cat);
+      if (other && other.state !== 'CHASE_LASER') {
+        if (other.state === 'SLEEPING') startWakeAndStretch(other);
+        const angle = cat.holder.rotation.y + Math.PI * 0.42;
+        const near = avoidObstacles(other, cat.holder.position.x + Math.sin(angle) * 0.54, cat.holder.position.z + Math.cos(angle) * 0.54);
+        if (other.state !== 'HOP_OUT') {
+          other.state = 'WALKING';
+          other.target = near;
+          playAction(other, 'walk', 0.28);
+        }
+        spawnMoodBubble(other, 'curious');
+      }
+    }
+    return { catId: cat.id, label: cat.label, spawnedHeart, message: `${cat.label} · 呼噜呼噜好舒服~` };
   }
 
   function interactCat(catId, actionType = 'pet', viewerPos = null) {
@@ -574,6 +892,8 @@ export async function createCatsCorner() {
         cat.stateTimer = Math.max(cat.stateTimer, 7.5);
         playAction(cat, 'sit', 0.28);
       }
+      spawnMoodBubble(cat, 'heart');
+      try { navigator.vibrate?.(12); } catch { /* ignore */ }
       message = cat.state === 'SLEEPING' ? `${cat.label} · 睡梦中眯眼呼噜~` : `${cat.label} · 眯眯眼呼噜呼噜~`;
     } else if (actionType === 'play') {
       if (cat.state === 'SLEEPING') {
@@ -587,9 +907,20 @@ export async function createCatsCorner() {
         }
         playAction(cat, cat.actions.run ? 'run' : 'idle_alt', 0.22);
       }
-      message = `${cat.label} · 开心地追着逗猫棒跳`;
+      spawnMoodBubble(cat, 'excited');
+      message = `${cat.label} · 开心地扑跳起来啦`;
     } else if (actionType === 'feed') {
       cat.feedPulse = 2.6;
+      if (cat.eatingFish) group.remove(cat.eatingFish.mesh);
+      const yaw = cat.holder.rotation.y;
+      const fx = cat.holder.position.x + Math.sin(yaw) * 0.22;
+      const fz = cat.holder.position.z + Math.cos(yaw) * 0.22;
+      const fishMesh = createFishTreatMesh();
+      fishMesh.position.set(fx, 0.46, fz);
+      fishMesh.rotation.y = yaw + Math.PI * 0.35;
+      group.add(fishMesh);
+      cat.eatingFish = { mesh: fishMesh, dropT: 0, eatT: 0 };
+
       if (cat.state === 'SLEEPING') {
         startWakeAndStretch(cat);
       } else {
@@ -600,6 +931,7 @@ export async function createCatsCorner() {
         }
         playAction(cat, 'sit', 0.28);
       }
+      spawnMoodBubble(cat, 'fish');
       message = `${cat.label} · 咔嚓咔嚓吃小鱼干`;
     } else if (actionType === 'come') {
       if (cat.state === 'SLEEPING') {
@@ -615,9 +947,12 @@ export async function createCatsCorner() {
         cat.target = goal;
         playAction(cat, 'walk', 0.28);
       }
+      spawnMoodBubble(cat, 'music');
       message = `${cat.label} · 正朝你小跑过来`;
     } else if (actionType === 'sleep') {
+      clearLaser();
       recallToBowl(cat);
+      spawnMoodBubble(cat, 'zzz');
       message = `${cat.label} · 跑回猫窝打盹啦`;
     }
     const wp = new T.Vector3();
@@ -695,7 +1030,12 @@ export async function createCatsCorner() {
     catMeshes,
     bowlMeshes,
     petCat,
+    strokeCat,
     interactCat,
+    setGazeTarget,
+    setLaserPoint,
+    clearLaser,
+    spawnMoodBubble,
     getCatEyeLevelView,
     moveBowl,
     getBowlPos,
