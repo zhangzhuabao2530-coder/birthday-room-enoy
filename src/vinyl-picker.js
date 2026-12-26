@@ -9,7 +9,7 @@ export const RECORDS = [
     side: 'SIDE A · 33⅓ RPM',
     mood: '解忧邵帅 · 民谣吉他',
     quote: '“你是我患得患失的梦，我是你可有可无的人。”',
-    label: './assets/furniture/vinyl-xie-gei-huang-huai.png',
+    label: './assets/furniture/vinyl-xie-gei-huang-huai.jpg',
     audio: './assets/music/xie-gei-huang-huai.m4a',
   },
   {
@@ -18,7 +18,7 @@ export const RECORDS = [
     side: 'SIDE A · 33⅓ RPM',
     mood: '蜜蜂 · Demo',
     quote: '“把所有的不开心都赶走，今天只要快乐。”',
-    label: './assets/furniture/vinyl-he-bu-kai-xin-da-jia.png',
+    label: './assets/furniture/vinyl-he-bu-kai-xin-da-jia.jpg',
     audio: './assets/music/he-bu-kai-xin-da-jia.mp3',
   },
   {
@@ -27,7 +27,7 @@ export const RECORDS = [
     side: 'SIDE A · 33⅓ RPM',
     mood: '余佳运 · 温柔情歌',
     quote: '“想和你一起走过每一个晴朗的日子。”',
-    label: './assets/furniture/vinyl-he-ni.png',
+    label: './assets/furniture/vinyl-he-ni.jpg',
     audio: './assets/music/he-ni.m4a',
   },
   {
@@ -36,7 +36,7 @@ export const RECORDS = [
     side: 'SIDE A · 33⅓ RPM',
     mood: '周杰伦 · 叶惠美',
     quote: '“故事的小黄花，从出生那年就飘着。”',
-    label: './assets/furniture/vinyl-qing-tian.png',
+    label: './assets/furniture/vinyl-qing-tian.jpg',
     audio: './assets/music/qing-tian.m4a',
   },
   {
@@ -45,7 +45,7 @@ export const RECORDS = [
     side: 'SIDE B · 33⅓ RPM',
     mood: '周杰伦 · 青春旋律',
     quote: '“躺在你学校的操场看星空，教室里的灯还亮着你没走。”',
-    label: './assets/furniture/vinyl-deng-ni-xia-ke.png',
+    label: './assets/furniture/vinyl-deng-ni-xia-ke.jpg',
     audio: './assets/music/deng-ni-xia-ke.m4a',
   },
 ];

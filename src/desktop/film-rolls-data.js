@@ -24,7 +24,7 @@ function createCuratedRolls() {
         { id: 'm-3', src: './assets/memories/roll-01-3.jpg', caption: '', date: '' },
         { id: 'm-4', src: './assets/memories/roll-01-4.jpg', caption: '', date: '' },
         { id: 'm-5', src: './assets/memories/roll-01-5.jpg', caption: '', date: '' },
-        { id: 'm-6', src: './assets/memories/roll-01-6.png', caption: '', date: '' },
+        { id: 'm-6', src: './assets/memories/roll-01-6.jpg', caption: '', date: '' },
         { id: 'm-7', src: './assets/memories/roll-01-7.jpg', caption: '', date: '' },
         { id: 'm-8', src: './assets/memories/roll-01-8.jpg', caption: '', date: '' },
         { id: 'm-9', src: './assets/memories/roll-01-9.jpg', caption: '', date: '' },

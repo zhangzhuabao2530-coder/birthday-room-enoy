@@ -130,9 +130,30 @@ async function boot(){
  const furniture=new FurnitureManager(scene,()=>{renderer.shadowMap.needsUpdate=true;});
  await loadFurnishings(furniture);
 
- // Customized two cats & round corrugated scratcher bowl (lounging + roaming + petting)
- const catsCorner=await createCatsCorner();
+ // Customized two cats & round corrugated scratcher bowl (load in background so room opens immediately)
+ let catsReady=null;
+ const catsCorner={
+  group:new T.Group(),
+  catMeshes:[],
+  bowlMeshes:[],
+  petCat:h=>catsReady?.petCat(h)??null,
+  interactCat:(id,act,vp)=>catsReady?.interactCat(id,act,vp)??null,
+  getCatEyeLevelView:(id,vp)=>catsReady?.getCatEyeLevelView(id,vp)??null,
+  moveBowl:(x,z)=>catsReady?.moveBowl(x,z)??null,
+  getBowlPos:()=>catsReady?.getBowlPos()??{x:-1.10,z:-0.58,rotY:0.42},
+  interactBowl:()=>catsReady?.interactBowl()??{action:'stroll',catId:'blue',label:'蓝猫'},
+  update:(now,dt,cp,opened,rm)=>catsReady?.update(now,dt,cp,opened,rm),
+  getCatsState:()=>catsReady?.getCatsState()??[],
+  forceStroll:id=>catsReady?.forceStroll(id)??[],
+ };
+ catsCorner.group.name='cats-corner-slot';
  scene.add(catsCorner.group);
+ createCatsCorner().then(loaded=>{
+  catsReady=loaded;
+  catsCorner.group.add(loaded.group);
+  catsCorner.catMeshes.push(...loaded.catMeshes);
+  catsCorner.bowlMeshes.push(...loaded.bowlMeshes);
+ }).catch(err=>console.warn('Cats corner failed to load:',err));
 
  // 3D vintage cream wooden entry door (mounted to scene, outside architecture.group)
  const entryDoor=createEntryDoor(scene);
